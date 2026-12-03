@@ -347,6 +347,25 @@
 
   .resumen-row.fijo{ background:#FBFAFF; }
 
+  /* Respaldo */
+  .respaldo-panel{ grid-column:1 / -1; }
+  .resp-bloque{ background:#FBFAFF; border-radius:14px; padding:14px; margin-top:10px; }
+  .resp-titulo{ font-weight:600; font-size:14px; margin-bottom:10px; }
+  .resp-botones{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .btn-resp{
+    padding:11px 14px; border:2px solid var(--violet-light); background:#fff; border-radius:12px; cursor:pointer;
+    font-family:'Poppins'; font-size:13px; font-weight:600; color:var(--indigo-deep); display:inline-block;
+  }
+  .btn-resp.principal{ background:var(--indigo); border-color:var(--indigo); color:#fff; }
+  .resp-caja{
+    width:100%; min-height:90px; margin:8px 0; padding:10px; border:2px solid var(--violet-light); border-radius:12px;
+    background:#fff; font-family:'Poppins'; font-size:16px; color:var(--ink); resize:vertical; word-break:break-all;
+  }
+  .resp-caja:focus{ outline:none; border-color:var(--indigo); }
+  .resp-msg{ font-size:12.5px; margin-top:8px; line-height:1.5; color:var(--ink-soft); }
+  .resp-msg.ok{ color:var(--mint); font-weight:600; }
+  .resp-msg.error{ color:var(--coral); font-weight:600; }
+
   /* Opciones rápidas */
   .chips{ display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 10px; }
   .chip-wrap{ display:inline-flex; align-items:center; }
@@ -481,6 +500,34 @@
     <div class="panel">
       <h2>Recomendaciones</h2>
       <div id="recomendaciones"></div>
+    </div>
+
+    <div class="panel respaldo-panel">
+      <h2>Respaldo</h2>
+      <div class="empty-note" style="padding-top:0" id="respaldoInfo"></div>
+
+      <div class="resp-bloque">
+        <div class="resp-titulo">Guardar mi cuaderno</div>
+        <div class="resp-botones">
+          <button type="button" class="btn-resp principal" id="btnCopiarRespaldo">📋 Copiar respaldo</button>
+          <button type="button" class="btn-resp" id="btnDescargarRespaldo">⬇️ Descargar archivo</button>
+        </div>
+        <div class="resp-msg" id="msgGuardar"></div>
+        <textarea id="cajaCopia" class="resp-caja" readonly style="display:none" aria-label="Código de respaldo"></textarea>
+      </div>
+
+      <div class="resp-bloque">
+        <div class="resp-titulo">Pasar mi cuaderno a otro celular</div>
+        <div class="empty-note" style="padding:0 0 8px">Pega aquí el código que copiaste (o elige el archivo) y toca Restaurar.</div>
+        <textarea id="cajaRestaurar" class="resp-caja" placeholder="Pega aquí el código de respaldo..." aria-label="Pegar respaldo"></textarea>
+        <div class="resp-botones">
+          <button type="button" class="btn-resp principal" id="btnRestaurar">♻️ Restaurar</button>
+          <label class="btn-resp" for="archivoRespaldo" style="cursor:pointer">📁 Elegir archivo</label>
+          <input type="file" id="archivoRespaldo" accept=".json,.txt,text/plain,application/json" style="display:none">
+        </div>
+        <div class="resp-msg" id="msgRestaurar"></div>
+        <button type="button" class="btn-dejar" id="btnDeshacerRestauracion" style="display:none">Deshacer la última restauración</button>
+      </div>
     </div>
   </div>
 </div>
@@ -809,6 +856,7 @@ function render(){
   renderSaldos();
   renderServicios();
   renderRecomendaciones();
+  renderRespaldo();
 }
 
 function renderCalendario(){
@@ -1046,6 +1094,7 @@ function renderRecomendaciones(){
     html += `<div class="rec-item ok">Tienes bastante más efectivo que saldo en cuenta. Si tienes pagos fijos por transferencia o PSE, considera consignar parte de tu efectivo.</div>`;
   }
 
+  html += avisoRespaldo();
   cont.innerHTML = html || '<div class="empty-note">A medida que anotes movimientos, aquí te iremos dando sugerencias de con qué pagar y cuánto reservar.</div>';
 }
 
@@ -1337,6 +1386,172 @@ document.getElementById('nextMes').addEventListener('click', () => {
   mesVista++; if(mesVista>11){ mesVista=0; anioVista++; }
   render();
 });
+
+/* ---------- Respaldo ---------- */
+
+const PREFIJO_RESPALDO = 'CUADERNO1:';
+
+function aBase64(texto){
+  const bytes = new TextEncoder().encode(texto);
+  let bin = '';
+  bytes.forEach(b => { bin += String.fromCharCode(b); });
+  return btoa(bin);
+}
+function deBase64(b64){
+  const bin = atob(b64);
+  const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+function datosRespaldo(){
+  return { version: 1, creado: new Date().toISOString(), transacciones, plantillas, deudas, opciones, saldos };
+}
+function generarCodigo(){
+  return PREFIJO_RESPALDO + aBase64(JSON.stringify(datosRespaldo()));
+}
+
+function marcarRespaldo(){
+  guardar('ultimoRespaldo', new Date().toISOString());
+  renderRespaldo();
+  renderRecomendaciones();
+}
+function diasDesdeRespaldo(){
+  const u = leer('ultimoRespaldo', null);
+  if(!u) return null;
+  return Math.floor((Date.now() - new Date(u).getTime()) / 86400000);
+}
+
+function avisoRespaldo(){
+  if(!transacciones.length && !plantillas.length && !deudas.length) return '';
+  const d = diasDesdeRespaldo();
+  if(d === null) return '<div class="rec-item alerta">💾 Aún no has hecho un respaldo. Baja a "Respaldo" y copia tu código para no perder lo que has anotado.</div>';
+  if(d >= 7) return `<div class="rec-item alerta">💾 Hace ${d} días que no haces un respaldo. Copia uno nuevo en la sección "Respaldo".</div>`;
+  return '';
+}
+
+function renderRespaldo(){
+  const d = diasDesdeRespaldo();
+  const info = document.getElementById('respaldoInfo');
+  const pl = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+  const cuantos = `${pl(transacciones.length,'movimiento','movimientos')}, ${pl(plantillas.length,'fijo','fijos')} y ${pl(deudas.length,'cuenta por pagar','cuentas por pagar')}`;
+  let ultimo = 'Todavía no has hecho ningún respaldo.';
+  if(d !== null) ultimo = d === 0 ? 'Último respaldo: hoy.' : `Último respaldo: hace ${d} día${d===1?'':'s'}.`;
+  info.textContent = `Tienes ${cuantos}. ${ultimo} Todo se guarda solo en este celular; el respaldo es para pasarlo a otro o por si borras los datos del navegador.`;
+  document.getElementById('btnDeshacerRestauracion').style.display = leer('antesDeRestaurar', null) ? '' : 'none';
+}
+
+function mensaje(id, texto, tipo){
+  const el = document.getElementById(id);
+  el.textContent = texto;
+  el.className = 'resp-msg' + (tipo ? ' ' + tipo : '');
+}
+
+document.getElementById('btnCopiarRespaldo').addEventListener('click', async () => {
+  const codigo = generarCodigo();
+  const caja = document.getElementById('cajaCopia');
+  try{
+    await navigator.clipboard.writeText(codigo);
+    caja.style.display = 'none';
+    mensaje('msgGuardar', 'Copiado ✅ Ahora pégalo en una nota, en WhatsApp (a tu mismo chat) o directo en el otro cuaderno.', 'ok');
+  }catch(e){
+    // Si el navegador no deja copiar solo, mostramos el código para copiarlo a mano
+    caja.value = codigo;
+    caja.style.display = '';
+    caja.focus(); caja.select();
+    try{ caja.setSelectionRange(0, codigo.length); }catch(_){}
+    mensaje('msgGuardar', 'Toca el cuadro, selecciona todo y copia el código.', '');
+  }
+  marcarRespaldo();
+});
+
+document.getElementById('btnDescargarRespaldo').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(datosRespaldo(), null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const h = new Date();
+  a.href = url;
+  a.download = `respaldo-cuaderno-${h.getFullYear()}-${pad(h.getMonth()+1)}-${pad(h.getDate())}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  mensaje('msgGuardar', 'Archivo descargado ✅', 'ok');
+  marcarRespaldo();
+});
+
+function leerRespaldo(texto){
+  let t = String(texto || '').trim();
+  if(!t) throw new Error('vacio');
+  let d;
+  if(t.startsWith(PREFIJO_RESPALDO)){
+    d = JSON.parse(deBase64(t.slice(PREFIJO_RESPALDO.length).replace(/\s+/g, '')));
+  } else if(t.startsWith('{')){
+    d = JSON.parse(t);
+  } else {
+    throw new Error('formato');
+  }
+  const okArr = (x) => Array.isArray(x);
+  if(!d || !okArr(d.transacciones) || !okArr(d.plantillas) || !okArr(d.deudas || [])
+     || !d.saldos || typeof d.saldos.efectivo !== 'number' || typeof d.saldos.cuenta !== 'number'){
+    throw new Error('estructura');
+  }
+  return d;
+}
+
+function aplicarRespaldo(d){
+  transacciones = d.transacciones;
+  plantillas = d.plantillas;
+  deudas = d.deudas || [];
+  opciones = Array.isArray(d.opciones) ? d.opciones : [];
+  saldos = { efectivo: d.saldos.efectivo, cuenta: d.saldos.cuenta };
+  guardarDatos(); guardarPlantillas(); guardarDeudas(); guardarOpciones(); guardarSaldos();
+}
+
+document.getElementById('btnRestaurar').addEventListener('click', () => {
+  let d;
+  try{
+    d = leerRespaldo(document.getElementById('cajaRestaurar').value);
+  }catch(e){
+    mensaje('msgRestaurar', 'Ese código no es válido. Cópialo completo, desde "CUADERNO1:" hasta el final, sin cortar.', 'error');
+    return;
+  }
+  const pregunta = `Esto reemplaza lo que hay ahora en este cuaderno (${transacciones.length} movimientos) por el respaldo (${d.transacciones.length} movimientos${d.creado ? ', del ' + fechaCorta(d.creado.slice(0,10)) : ''}). ¿Seguir?`;
+  if(!confirm(pregunta)) return;
+  try{
+    localStorage.setItem('antesDeRestaurar', JSON.stringify(datosRespaldo()));
+  }catch(e){}
+  aplicarRespaldo(d);
+  document.getElementById('cajaRestaurar').value = '';
+  mensaje('msgRestaurar', `Listo ✅ Se restauraron ${d.transacciones.length} movimientos.`, 'ok');
+  refrescar();
+});
+
+document.getElementById('btnDeshacerRestauracion').addEventListener('click', () => {
+  const previo = leer('antesDeRestaurar', null);
+  if(!previo) return;
+  if(!confirm('¿Volver a como estaba tu cuaderno antes de la última restauración?')) return;
+  aplicarRespaldo(previo);
+  try{ localStorage.removeItem('antesDeRestaurar'); }catch(e){}
+  mensaje('msgRestaurar', 'Se devolvió tu cuaderno a como estaba antes ✅', 'ok');
+  refrescar();
+});
+
+document.getElementById('archivoRespaldo').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  if(!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    document.getElementById('cajaRestaurar').value = r.result;
+    mensaje('msgRestaurar', 'Archivo cargado. Toca Restaurar para aplicarlo.', '');
+  };
+  r.readAsText(f);
+  e.target.value = '';
+});
+
+// Pide al navegador que no borre los datos de este cuaderno por falta de espacio o de uso
+if(navigator.storage && navigator.storage.persist){
+  navigator.storage.persist().catch(() => {});
+}
 
 cargarDatos();
 </script>
